@@ -1,0 +1,5 @@
+flask
+pandas
+requests
+yfinance>=0.2.54
+tzdata

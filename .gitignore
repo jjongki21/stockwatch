@@ -1,0 +1,14 @@
+.env
+alerts.json
+alert_state.json
+portfolio.json
+settings.json
+__pycache__/
+.toss_token.json
+.score_cache.json
+.alert_extra_state.json
+
+.toss_stocks.json
+*.log
+.claude/
+index.backup.html
