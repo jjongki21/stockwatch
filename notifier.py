@@ -38,7 +38,7 @@ def _windows_toast(title: str, text: str) -> None:
         pass
 
 
-SOUND = True  # app.py 가 설정값으로 바꿔 줌
+SOUND = False  # 서버 PC 스피커 알림음. 설정 pc_sound 를 켠 경우에만 울림
 
 
 def _sound() -> None:
@@ -59,5 +59,6 @@ def _sound() -> None:
 def send_alert(title: str, text: str) -> None:
     print(f"\n🔔 {title}\n{text}\n")
     _telegram(f"{title}\n{text}")
-    _windows_toast(title, text)
+    if os.getenv("STOCKWATCH_PC_POPUP") == "1":  # 서버 PC 팝업은 기본 끔 (알림은 접속한 PC 화면에서 봄)
+        _windows_toast(title, text)
     _sound()

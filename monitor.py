@@ -109,7 +109,10 @@ def get_prices(symbols):
 
 
 def load_state():
-    return json.loads(STATE.read_text()) if STATE.exists() else {}
+    try:
+        return json.loads(STATE.read_text()) if STATE.exists() else {}
+    except ValueError:  # 깨진 파일 때문에 알림이 계속 실패하지 않게 새로 시작
+        return {}
 
 
 ALERT_KEYS = ("enabled", "up", "down", "target", "stop")

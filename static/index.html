@@ -32,6 +32,7 @@ th{font-size:12px;color:var(--mute);font-weight:600}
 .seg button{border:0;background:var(--input);color:var(--ink);padding:6px 16px;font:inherit;cursor:pointer}
 .seg button.on{background:var(--accent);color:#fff}
 .bar{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+#warnbar{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:30;background:#b45309;color:#fff;padding:10px 18px;border-radius:10px;font-weight:700;cursor:pointer;max-width:92vw;text-align:center}
 #banner{position:fixed;top:60px;right:16px;display:flex;flex-direction:column;gap:8px;z-index:9;max-width:340px}
 .toast{background:var(--input);color:var(--ink);border-left:5px solid var(--up);box-shadow:0 4px 14px #0003;padding:10px 14px;border-radius:6px}
 .toast.down{border-color:var(--down)}
@@ -128,6 +129,7 @@ body.popped{overflow:hidden}
   <button class="s" id="setbtn">⚙ 설정</button> <button class="s" id="mode">자세히 보기</button><span id="mkts" style="margin-left:auto;display:flex;gap:8px;font-size:12px"></span><span id="toss" class="mute" style="margin-left:12px;font-size:12px"></span><select id="pollsel" title="시세 자동 갱신 주기 (보유종목·종목 상세)" style="width:auto;padding:2px 6px;font-size:12px;margin-left:8px"><option value="3000">3초</option><option value="5000">5초</option><option value="10000">10초</option><option value="30000">30초</option><option value="0">끔</option></select> <span class="mute" id="status"></span>
 </header>
 <div id="banner"></div>
+<div id="warnbar" class="hidden"></div>
 <div id="setpop" class="hidden" role="dialog" aria-modal="true" aria-label="설정">
   <div class="setbox"><div class="hrow"><b style="font-size:19px">⚙ 설정</b><button class="s" id="setclose">✕ 닫기</button></div>
     <label>보유 기간<select id="set-hold"><option value="0">당일</option><option value="1">1일</option><option value="2">2일</option><option value="3">3일</option></select></label>
@@ -221,7 +223,6 @@ body.popped{overflow:hidden}
         <div><label title="전일 종가 대비 이만큼 오르내리면 알림 (0 = 끔)">일 급변 ±%</label><input id="s-day" type="number" step="0.5" min="0" style="width:80px"></div>
         <label style="display:flex;gap:6px;align-items:center;margin:0 0 8px" title="5/20 골든·데드크로스, RSI 30/70 돌파"><input type="checkbox" id="s-sig" style="width:auto"> 매수·매도 신호</label>
         <label style="display:flex;gap:6px;align-items:center;margin:0 0 8px" title="장기/단기 안정성 점수가 크게 떨어지거나 등급이 주의·위험으로 내려가면 알림"><input type="checkbox" id="s-score" style="width:auto"> 점수 급락</label>
-        <label style="display:flex;gap:6px;align-items:center;margin:0 0 8px" title="알림이 올 때 소리 (PC 스피커 + 웹 페이지). 끄면 무음"><input type="checkbox" id="s-sound" style="width:auto"> 🔊 알림 소리</label>
         <button class="s" id="s-toss" title="토스증권 보유종목(평균매수가·수량)을 가져옵니다 (조회만, 주문 기능 없음)">⬇ 토스에서 가져오기</button>
         <button class="s" id="s-save">저장</button>
         <button class="s" id="s-now">지금 점검</button>
@@ -1037,7 +1038,7 @@ async function viewInc(){
 async function loadPort(){
   try{const {rows,settings:s,alerts}=await api('/api/portfolio');
     if(!['s-stop','s-take','s-iv'].includes(document.activeElement.id)){$('#s-stop').value=s.stop_pct;$('#s-take').value=s.take_pct;$('#s-iv').value=s.interval_min}
-    $('#s-auto').checked=s.auto_watch;if(document.activeElement.id!=='s-day')$('#s-day').value=s.day_pct??5;$('#s-sig').checked=s.sig_alert!==false;$('#s-score').checked=s.score_alert!==false;$('#s-sound').checked=s.sound!==false;soundOn=s.sound!==false;$('#s-sync').checked=s.auto_sync!==false;
+    $('#s-auto').checked=s.auto_watch;if(document.activeElement.id!=='s-day')$('#s-day').value=s.day_pct??5;$('#s-sig').checked=s.sig_alert!==false;$('#s-score').checked=s.score_alert!==false;$('#s-sync').checked=s.auto_sync!==false;
     pfRows=rows;defUp=s.take_pct;defDn=s.stop_pct;
     const isKR=r=>r.currency?r.currency!=='USD':/^\d{6}/.test(r.symbol);
     const pxs=(r,v)=>isKR(r)?num(v,0)+'원':'$'+num(v,2);
@@ -1055,7 +1056,6 @@ async function loadPort(){
     const kcls=k=>k==='up'||k==='target'||k==='buysig'?'up':'down';
     $('#log').innerHTML=alerts.length?alerts.map(a=>`<div>${a.time} · <b>${a.name||a.symbol}</b> <span class="${kcls(a.kind)}">${a.pct>0?'+':''}${a.pct}%</span> <span class="mute">${a.why||''} (${num(a.buy)} → ${num(a.price)})</span></div>`).join(''):'<span class="mute">아직 경고가 없습니다.</span>';
     $('#status').textContent='갱신 '+new Date().toLocaleTimeString('ko-KR');lastOk=Date.now();
-    notifyNew(alerts);
   }catch(e){$('#status').textContent='오류: '+e.message}}
 
 // 보유종목 안정성 점수 (조건 검색과 같은 캐시 scr.sc 공유, 서버도 하루 저장)
@@ -1070,9 +1070,9 @@ async function pfScores(syms,fresh){
     catch(e){scr.sc[s]={long:{score:null},short:{score:null}}}fill()}};
   await Promise.all([worker(),worker()]);pfScoring=false;fill()}
 let seen=null,pfRows=[],defUp=3,defDn=2;
-const KICON={up:'📈',down:'📉',target:'🎯',stop:'🛑',day:'⚡',buysig:'🟢',sellsig:'🔴',score:'🛡️'};
-let soundOn=true,actx=null;
-function beep(){if(!soundOn)return;try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();if(actx.state==='suspended')actx.resume();
+const KICON={close:'⏰',up:'📈',down:'📉',target:'🎯',stop:'🛑',day:'⚡',buysig:'🟢',sellsig:'🔴',score:'🛡️'};
+let actx=null;
+function beep(){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();if(actx.state==='suspended')actx.resume();
   [[880,0],[1175,.18],[1480,.36]].forEach(([f,t])=>{const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=f;o.type='sine';o.connect(g);g.connect(actx.destination);
     const s=actx.currentTime+t;g.gain.setValueAtTime(.0001,s);g.gain.exponentialRampToValueAtTime(.25,s+.02);g.gain.exponentialRampToValueAtTime(.0001,s+.16);o.start(s);o.stop(s+.18)})}catch(e){}}
 function notifyNew(alerts){
@@ -1112,7 +1112,7 @@ document.addEventListener('click',e=>{const s=e.target.dataset.ae;if(s)openAE(s)
 document.addEventListener('click',async e=>{const r=e.target.dataset.rm;
   if(r&&confirm(r+' 삭제할까요?')){await api('/api/portfolio/'+encodeURIComponent(r),{method:'DELETE'});loadPort()}});
 $('#s-save').onclick=async()=>{await api('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({stop_pct:$('#s-stop').value,take_pct:$('#s-take').value,interval_min:$('#s-iv').value,auto_watch:$('#s-auto').checked,auto_sync:$('#s-sync').checked,day_pct:$('#s-day').value||0,sig_alert:$('#s-sig').checked,score_alert:$('#s-score').checked,sound:$('#s-sound').checked})});loadPort()};
+  body:JSON.stringify({stop_pct:$('#s-stop').value,take_pct:$('#s-take').value,interval_min:$('#s-iv').value,auto_watch:$('#s-auto').checked,auto_sync:$('#s-sync').checked,day_pct:$('#s-day').value||0,sig_alert:$('#s-sig').checked,score_alert:$('#s-score').checked})});loadPort()};
 $('#s-now').onclick=async()=>{$('#s-now').disabled=true;await api('/api/check',{method:'POST'});await loadPort();$('#s-now').disabled=false};
 $('#s-rf').onclick=async()=>{$('#s-rf').disabled=true;await loadPort();$('#s-rf').disabled=false};
 async function loadToss(force){try{const s=await api('/api/toss/status'+(force?'?force=1':''));
@@ -1244,10 +1244,9 @@ async function loadHome(silent){
   if(homeBusy)return;homeBusy=true;const box=$('#home');
   if(!silent)box.innerHTML='<div class="card"><span class="mute">불러오는 중…</span></div>';
   try{
-    const [o,p]=await Promise.all([api('/api/account/overview'),api('/api/portfolio')]);
+    const [o,p]=await withTimeout(Promise.all([api('/api/account/overview'),api('/api/portfolio')]),20000);
     lastOv=o;lastPf=p;renderHome(applyLive(o),p);
     lastOk=Date.now();if(!$('#t-home').classList.contains('hidden'))$('#status').textContent='갱신 '+new Date().toLocaleTimeString('ko-KR');
-    notifyNew(p.alerts);
     loadPicks();
   }catch(e){
     if(!silent||!box.querySelector('.hbig'))box.innerHTML=`<div class="card" style="border-radius:14px"><b>토스에서 내 주식을 불러오지 못했어요</b><div style="margin-top:8px">${String(e.message).includes('IP')?'인터넷 주소(IP)가 바뀌었어요. 토스 Open API 설정에 새 IP를 등록해야 해요.':'잠시 뒤 자동으로 다시 시도해요. 계속 안 되면 서버를 껐다 켜 주세요.'}</div><div class="mute" style="font-size:13px;margin-top:8px">${e.message}</div></div>`;
@@ -1371,7 +1370,27 @@ setInterval(()=>{const on=+$('#pollsel').value>0;const st=$('#status');if(!st||!
 {const sel=$('#pollsel'),v=localStorage.getItem('pollms')??'5000';sel.value=[...sel.options].some(o=>o.value===v)?v:'5000';
  sel.onchange=()=>{localStorage.setItem('pollms',sel.value);setPoll(+sel.value)};setPoll(+sel.value)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollTick()});window.addEventListener('focus',pollTick);
-setMode(true);startLive();
+// ---- 알림 감시: 어떤 화면을 보고 있든 10초마다 확인. 점검이 멈추거나 소리가 꺼져 있으면 아래 띠로 알림
+let watchFail=0,watchBusy=false,watchMsg='';
+function ensureAudio(){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();if(actx.state==='suspended')actx.resume().then(showWarn)}catch(e){}}
+function showWarn(){
+  const mute=!actx||actx.state!=='running',bar=$('#warnbar');
+  const msg=watchMsg||(mute?'🔇 여기를 한 번 누르면 알림 소리가 켜져요':'');
+  bar.textContent=msg;bar.classList.toggle('hidden',!msg)}
+async function watchTick(){
+  if(watchBusy)return;watchBusy=true;
+  try{const r=await withTimeout(api('/api/alerts'),8000);watchFail=0;
+    notifyNew(r.alerts);
+    watchMsg=r.auto_watch&&r.age>Math.max(180,r.interval_sec*3)?'⚠ 알림 점검이 '+Math.round(r.age/60)+'분째 멈췄어요. StockWatch를 껐다 켜 주세요.':''}
+  catch(e){if(++watchFail>=3)watchMsg='⚠ StockWatch가 꺼져 있어요. 알림이 오지 않아요. 시작 파일을 다시 실행해 주세요.'}
+  finally{watchBusy=false;showWarn()}}
+function startWatch(){
+  try{const src='setInterval(()=>postMessage(1),10000)';
+    new Worker(URL.createObjectURL(new Blob([src],{type:'text/javascript'}))).onmessage=watchTick}
+  catch(e){setInterval(watchTick,10000)}
+  ['pointerdown','keydown'].forEach(n=>document.addEventListener(n,ensureAudio));
+  ensureAudio();watchTick()}
+setMode(true);startLive();startWatch();
 </script>
 </body>
 </html>

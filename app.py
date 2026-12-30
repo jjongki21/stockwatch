@@ -1,5 +1,6 @@
 """웹 UI 서버:  python app.py  →  http://127.0.0.1:5000"""
 import logging
+import hmac
 import json
 import os
 import sys
@@ -10,8 +11,9 @@ from pathlib import Path
 import pandas as pd
 import requests
 import yfinance as yf
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, Response, jsonify, request, send_from_directory
 
+import closing
 import daytrade
 import monitor
 import fundamentals
@@ -27,6 +29,40 @@ BASE = Path(__file__).parent
 ALERTS = BASE / "alerts.json"
 SETTINGS = BASE / "settings.json"
 app = Flask(__name__, static_folder=str(BASE / "static"))
+
+# ---- 다른 PC 접속 (같은 공유기 안). .env 에 STOCKWATCH_PASSWORD 가 있을 때만 열림
+LOCAL_ADDRS = ("127.0.0.1", "::1")
+_fails = {}  # {접속 주소: [틀린 횟수, 마지막 시각]}
+
+
+def lan_password():
+    pw = os.getenv("STOCKWATCH_PASSWORD", "")
+    return pw if len(pw) >= 6 else ""
+
+
+@app.before_request
+def _guard():
+    # 다른 사이트가 브라우저를 통해 설정을 바꾸지 못하게 함
+    origin = request.headers.get("Origin")
+    if request.method not in ("GET", "HEAD", "OPTIONS") and origin and origin.split("//")[-1] != request.host:
+        return "허용되지 않은 요청입니다", 403
+    ip = request.remote_addr
+    if ip in LOCAL_ADDRS:
+        return None
+    pw = lan_password()
+    if not pw:
+        return "이 PC에서만 접속할 수 있습니다", 403
+    n, last = _fails.get(ip, (0, 0))
+    if n >= 10 and time.time() - last < 300:
+        return "비밀번호를 여러 번 틀렸습니다. 5분 뒤 다시 시도하세요", 429
+    auth = request.authorization
+    if auth and auth.password is not None and hmac.compare_digest(auth.password.encode(), pw.encode()):
+        _fails.pop(ip, None)
+        return None
+    if auth:
+        _fails[ip] = (n + 1 if time.time() - last < 300 else 1, time.time())
+    return Response("비밀번호가 필요합니다", 401, {"WWW-Authenticate": 'Basic realm="StockWatch", charset="UTF-8"'})
+
 lock = threading.Lock()
 
 
@@ -39,34 +75,102 @@ def settings():
 
 
 def alert_log():
-    return json.loads(ALERTS.read_text(encoding="utf-8")) if ALERTS.exists() else []
+    try:
+        return json.loads(ALERTS.read_text(encoding="utf-8")) if ALERTS.exists() else []
+    except ValueError:  # 저장 중 PC가 꺼져 파일이 깨진 경우
+        return []
+
+
+def closing_events(s):
+    """보유 기간이 끝나는 종목을 마감 30분 전에 알림."""
+    items = monitor.load_portfolio()
+    hold = int(s.get("hold_days", 0))
+    # 마감 30분 전이 아니면 거래내역을 조회하지 않음
+    states = [daytrade.session_state(m) for m in ("kr", "us")]
+    if not items or not any(is_open and left <= closing.BEFORE_MIN for is_open, left in states):
+        return []
+    bought = {}
+    if toss.available():
+        rows = [{"symbol": i["symbol"], "quantity": i.get("qty"),
+                 "currency": "KRW" if closing.market_of(i["symbol"]) == "kr" else "USD"}
+                for i in items if i.get("source") == "toss"]
+        bought = _bought_dates(rows)
+
+    def is_live(sym, at):
+        if not toss.available():
+            return True  # 확인할 수 없으면 알리는 쪽을 택함
+        try:
+            return closing.traded_recently(toss.candles(sym, "1m", 5), at)
+        except toss.TossError:
+            return True
+
+    fresh = closing.check(items, hold, bought, is_live)
+    if not fresh:
+        return []
+    prices = monitor.get_prices([it["symbol"] for it, _ in fresh])
+    events = []
+    for it, why in fresh:
+        sym, buy = it["symbol"], it["buy_price"]
+        price = prices.get(sym, buy)
+        pct = (price / buy - 1) * 100
+        name = monitor._kname(it) or sym
+        notifier.send_alert(f"⏰ {name}: 마감 전에 정리하세요", f"{why}\n현재 {pct:+.2f}%")
+        events.append({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "symbol": sym, "name": name,
+                       "pct": round(pct, 2), "buy": buy, "price": price, "kind": "close", "why": why})
+    return events
 
 
 def run_check():
     with lock:
         s = settings()
-        notifier.SOUND = s["sound"]
+        notifier.SOUND = s.get("pc_sound", False)
         if s["auto_sync"] and toss.available():  # 토스 보유종목(평균매수가) 최신화
             try:
                 monitor.sync_from_toss()
             except Exception as e:
                 print("[토스 동기화 실패]", e)
         events = monitor.check_once((s["take_pct"], s["stop_pct"]), extra=s)
+        try:
+            events += closing_events(s)
+        except Exception as e:
+            print("[마감 알림 실패]", e, flush=True)
         if events:
             log = (events[::-1] + alert_log())[:200]
             ALERTS.write_text(json.dumps(log, ensure_ascii=False), encoding="utf-8")
     return events
 
 
+last_check = time.time()  # 마지막으로 점검이 정상 종료된 시각
+
+
+def keep_awake():
+    """서버가 켜져 있는 동안 PC가 절전에 들어가지 않게 함 (화면은 꺼질 수 있음)."""
+    if os.name == "nt":
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)
+
+
 def watcher():
+    global last_check
+    keep_awake()  # 이 스레드가 살아 있는 동안만 유지됨
     while True:
-        s = settings()
-        if s["auto_watch"]:
-            try:
+        wait = 60
+        try:
+            s = settings()
+            wait = max(1, s["interval_min"]) * 60
+            if s["auto_watch"]:
                 run_check()
-            except Exception as e:
-                print("[watch 오류]", e)
-        time.sleep(max(1, s["interval_min"]) * 60)
+                last_check = time.time()
+        except Exception as e:
+            print("[watch 오류]", e, flush=True)
+        time.sleep(wait)
+
+
+@app.get("/api/alerts")
+def api_alerts():
+    s = settings()
+    return jsonify(alerts=alert_log()[:30], age=int(time.time() - last_check),
+                   interval_sec=int(max(1, s["interval_min"]) * 60), auto_watch=bool(s["auto_watch"]))
 
 
 @app.get("/")
@@ -760,4 +864,5 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     load_env()
     threading.Thread(target=watcher, daemon=True).start()
-    app.run(host="127.0.0.1", port=int(os.getenv("PORT", 5000)), debug=False)
+    host = "0.0.0.0" if lan_password() else "127.0.0.1"  # 비밀번호가 없으면 이 PC 전용
+    app.run(host=host, port=int(os.getenv("PORT", 5000)), debug=False)

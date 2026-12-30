@@ -12,3 +12,8 @@ __pycache__/
 *.log
 .claude/
 index.backup.html
+closing_state.json
+dist/
+autostart.off
+.env.*
+!.env.example
