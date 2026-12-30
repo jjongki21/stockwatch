@@ -48,7 +48,8 @@ for dist in seen.values():
 for f in SRC.glob('*.py'):
     shutil.copy2(f, OUT / f.name)
 shutil.copytree(SRC / 'static', OUT / 'static')
-settings = json.loads((SRC / 'settings.json').read_text(encoding='utf-8'))
+sf = SRC / 'settings.json'  # 저장소에는 없는 파일이라 없으면 기본값
+settings = json.loads(sf.read_text(encoding='utf-8')) if sf.exists() else {}
 (OUT / 'settings.json').write_text(json.dumps(settings), encoding='utf-8')
 
 (OUT / '.env').write_text(
