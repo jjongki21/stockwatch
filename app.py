@@ -67,7 +67,7 @@ lock = threading.Lock()
 
 
 def settings():
-    d = {"stop_pct": 2.0, "take_pct": 3.0, "hold_days": 0, "interval_min": 5, "auto_watch": True, "auto_sync": True,
+    d = {"stop_pct": 2.0, "take_pct": 3.0, "hold_days": 0, "interval_min": 1, "auto_watch": True, "auto_sync": True,
          "day_pct": 5.0, "sig_alert": True, "score_alert": True, "score_drop": 10.0, "sound": True}
     if SETTINGS.exists():
         d.update(json.loads(SETTINGS.read_text(encoding="utf-8")))

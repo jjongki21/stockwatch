@@ -13,6 +13,14 @@ python stockwatch.py watch                         # 5분마다 ±7% 감시
 - 같은 방향 경고는 1%p 더 움직일 때만 재알림, 기준 안으로 돌아오면 초기화
 - 데이터: Yahoo Finance (약 15~20분 지연 가능). 투자 조언이 아닙니다.
 
+## 설치와 실행 (Windows)
+
+1. [Code] → Download ZIP 으로 받아 압축을 풉니다.
+2. `StockWatch 시작.bat` 을 더블클릭합니다. 처음에는 파이썬과 패키지를 내려받습니다.
+3. 새 버전은 `StockWatch 업데이트.bat`, 종료는 `StockWatch 종료.bat`.
+
+자세한 순서는 `처음 설치 안내.txt` 를 보세요.
+
 ## 웹 UI
 ```
 python app.py      # http://127.0.0.1:5000

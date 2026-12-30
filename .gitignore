@@ -17,3 +17,5 @@ dist/
 autostart.off
 .env.*
 !.env.example
+python/
+python.new/
