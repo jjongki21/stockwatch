@@ -14,6 +14,7 @@ import yfinance as yf
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 import closing
+import cloud_sync
 import daytrade
 import monitor
 import fundamentals
@@ -158,7 +159,7 @@ def watcher():
         try:
             s = settings()
             wait = max(1, s["interval_min"]) * 60
-            if s["auto_watch"]:
+            if s["auto_watch"] and not cloud_sync.standby:
                 run_check()
                 last_check = time.time()
         except Exception as e:
@@ -864,5 +865,6 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     load_env()
     threading.Thread(target=watcher, daemon=True).start()
+    cloud_sync.start(int(os.getenv("PORT", 5000)))
     host = "0.0.0.0" if lan_password() else "127.0.0.1"  # 비밀번호가 없으면 이 PC 전용
     app.run(host=host, port=int(os.getenv("PORT", 5000)), debug=False)
