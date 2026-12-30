@@ -102,7 +102,18 @@ for %%F in ("StockWatch *.bat") do findstr /c:":open" "%%~fF" >nul && call "%%~f
 echo Auto start is ON.
 if not defined SW_TEST timeout /t 4 >nul
 '''
-for name, text in (('StockWatch 시작.bat', START), ('StockWatch 종료.bat', STOP),
+UPDATE = r'''@echo off
+cd /d "%~dp0"
+powershell -NoProfile -ExecutionPolicy Bypass -File update.ps1
+if errorlevel 1 (
+  if not defined SW_TEST pause
+  exit /b 1
+)
+for %%F in ("StockWatch *.bat") do findstr /c:":open" "%%~fF" >nul && call "%%~fF"
+'''
+shutil.copy2(SRC / 'tools' / 'update.ps1', OUT / 'update.ps1')
+
+for name, text in (('StockWatch 시작.bat', START), ('StockWatch 종료.bat', STOP), ('StockWatch 업데이트.bat', UPDATE),
                    ('자동시작 끄기.bat', AUTO_OFF), ('자동시작 켜기.bat', AUTO_ON)):
     (OUT / name).write_text(text.replace('\r\n', '\n'), encoding='ascii', newline='\r\n')
 
@@ -121,6 +132,7 @@ for name, text in (('StockWatch 시작.bat', START), ('StockWatch 종료.bat', S
 - 그만 쓸 때는 'StockWatch 종료.bat'
 - 알림은 PC가 켜져 있고 StockWatch가 실행 중일 때만 옵니다.
 - 한 번 실행하면 다음부터는 PC를 켜고 로그인할 때 자동으로 시작됩니다. 원하지 않으면 '자동시작 끄기.bat'.
+- 새 버전이 나오면 'StockWatch 업데이트.bat' 을 더블클릭합니다. 키와 설정, 기록은 그대로 남습니다.
 - 손절·익절 알림 외에, 보유 기간 마지막 날에는 장 마감 30분 전에 알림이 옵니다.
 
 [오래 켜 둘 때]
